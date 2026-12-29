@@ -109,12 +109,13 @@ impl Som {
         self
     }
 
-    /// Segura os picos sem estalar: até 0,6 nada muda, e dali em diante o sinal se aproxima de 0,95.
+    /// Segura os picos sem estalar: até 0,55 nada muda, e dali em diante o sinal se aproxima de
+    /// 0,8. A sobra é para a conversão em analógico ou AAC, que pode passar das amostras.
     pub fn limitar(mut self) -> Self {
         for a in &mut self.amostras {
             let x = a.abs();
-            if x > 0.6 {
-                *a = a.signum() * (0.6 + 0.35 * ((x - 0.6) / 0.35).tanh());
+            if x > 0.55 {
+                *a = a.signum() * (0.55 + 0.25 * ((x - 0.55) / 0.25).tanh());
             }
         }
         self
@@ -190,6 +191,6 @@ mod tests {
     fn limite_segura_o_pico_e_preserva_o_resto() {
         let s = Som { amostras: vec![0.3, -5.0, 5.0] }.limitar();
         assert_eq!(s.amostras[0], 0.3);
-        assert!(s.amostras.iter().all(|a| a.abs() < 0.951));
+        assert!(s.amostras.iter().all(|a| a.abs() < 0.801));
     }
 }
