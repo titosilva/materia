@@ -1,0 +1,18 @@
+[package]
+name = "materia"
+version = "0.1.0"
+edition = "2021"
+description = "Engine de vídeo em que o estilo decide como cada marca vira pixel"
+license = "MIT"
+repository = "https://github.com/titosilva/materia"
+readme = "README.md"
+# No crates.io, o nome `materia` é de outro projeto.
+publish = false
+
+[dependencies]
+png = "0.17"
+rustybuzz = "0.20"
+
+# Renderização é cálculo por pixel: sem otimização fica inutilizável até em dev.
+[profile.dev]
+opt-level = 2
