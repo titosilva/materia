@@ -22,6 +22,7 @@ cargo run --release --example papel -- video
 | `video [saida.mp4]` | o filme inteiro |
 | `quadro <segundos> [saida.png]` | um instante |
 | `prancha [saida.png]` | um quadro por segundo, lado a lado |
+| `som [saida.wav]` | só o som |
 
 Opções: `--estilo <nome>` e `--escala 0.5` (prévia). Sem caminho, a saída vai para `saida/`.
 
@@ -59,13 +60,34 @@ fade com easing, fonte da moda. Aqui a engine não toma essas decisões.
 
 | Quem | Decide | Não decide |
 |---|---|---|
-| **Cena** | que formas existem, onde, quando, com que papel (`Tom`) | cor, textura, efeito de entrada |
-| **Estilo** | como cada marca vira pixel, em que cadência, como se passa de cena | o conteúdo |
+| **Cena** | que formas existem, onde, quando, com que papel (`Tom`); o que soa e quando | cor, textura, efeito de entrada, timbre |
+| **Estilo** | como cada marca vira pixel, em que cadência, como se passa de cena, que som tudo tem | o conteúdo |
 | **Engine** | geometria, antialiasing, tinta, acaso determinístico, paralelismo, codificação | qualquer coisa de aparência |
 
 A peça central é `Marca::entrada` (0 a 1): "quanto disto já existe". Não significa opacidade. No papel, é a folha
 pousando; no rascunho, quanto do traço foi desenhado. Em outro estilo, pode ser argila assentando ou bordado sendo
 costurado.
+
+### Som
+
+Segue a mesma divisão. A cena avisa o que aconteceu, e o estilo dá o som:
+
+```rust
+// na cena: chame sempre, sem depender de `t`
+f.tocar("porta", 1.2, 0.8);
+
+// no estilo
+fn som(&self, r: &Roteiro) -> Option<Som> {
+    let mut s = Som::silencio(r.duracao);
+    for t in r.toques.iter().filter(|t| t.nome == "porta") {
+        s.somar(&Som::corda(110., 1., 0.3, 0.8, 1), t.quando, t.forca);
+    }
+    Some(s)
+}
+```
+
+O `Roteiro` também traz o início de cada cena, para a trilha acompanhar os cortes. `Som` nasce de uma função, de ruído,
+de corda dedilhada ou de um arquivo (`Som::abrir`). Sem `som`, o filme sai mudo.
 
 ### Achar um estilo
 
@@ -82,6 +104,7 @@ costurado.
 | `mascara` | rasterizador com antialiasing e desfoque |
 | `tela` | luz linear, mistura de luz e de pigmento, PNG |
 | `ruido` | acaso determinístico e texturas |
+| `som` | sinal, corda dedilhada, filtros, leitura e WAV |
 | `tempo` | progresso, mola; nada é aplicado por padrão |
 | `fonte` | texto de TTF/OTF como forma |
 | `filme` | `Cena`, `Marca`, `Estilo`, render paralelo e codificação |
@@ -90,7 +113,7 @@ costurado.
 
 ## Limites atuais
 
-- Sem áudio.
+- Som em mono.
 - Sem fotos ou vídeo como entrada: tudo é forma vetorial.
 - Sem GPU: estilos com muito cálculo por pixel ficam lentos em 1080p.
 - API ainda instável: pode mudar sem aviso.

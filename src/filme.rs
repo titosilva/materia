@@ -1,7 +1,9 @@
 //! O contrato central: cenas emitem marcas; o estilo materializa.
 
 use crate::forma::Forma;
+use crate::som::Som;
 use crate::tela::Tela;
+use std::ffi::OsStr;
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -32,16 +34,43 @@ pub struct Marca {
     pub entrada: f32,
 }
 
-/// Onde a cena registra suas marcas, de baixo para cima.
+/// Algo que soa. Quem escolhe o timbre é o estilo.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Toque {
+    /// O que aconteceu: "porta", "passo". O estilo reconhece pelo nome.
+    pub nome: &'static str,
+    /// Segundos: desde o início da cena na `Folha`, desde o início do filme no `Roteiro`.
+    pub quando: f32,
+    /// 0..1.
+    pub forca: f32,
+}
+
+/// Onde a cena registra suas marcas, de baixo para cima, e o que soa.
 #[derive(Default)]
 pub struct Folha {
     pub marcas: Vec<Marca>,
+    pub toques: Vec<Toque>,
+}
+
+/// O filme inteiro visto pelo som.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Roteiro {
+    pub duracao: f32,
+    /// Instante em que cada cena começa; o primeiro é 0.
+    pub inicios: Vec<f32>,
+    pub toques: Vec<Toque>,
 }
 
 impl Folha {
     pub fn marcar(&mut self, forma: Forma, tom: Tom, entrada: f32) {
         let id = self.marcas.len() as u32;
         self.marcas.push(Marca { id, forma, tom, entrada: entrada.clamp(0.0, 1.0) });
+    }
+
+    /// Avisa que algo soa em `quando`, no tempo da cena. Chame sempre, em qualquer instante e fora de `if` que
+    /// dependa do tempo: a engine lê os toques uma vez só, com a cena em 0.
+    pub fn tocar(&mut self, nome: &'static str, quando: f32, forca: f32) {
+        self.toques.push(Toque { nome, quando, forca: forca.clamp(0.0, 1.0) });
     }
 }
 
@@ -76,6 +105,10 @@ pub trait Estilo: Sync {
     }
     /// Passagem com `p` em 0..1. `tela` chega com a cena nova pronta.
     fn passagem(&self, _p: f32, _q: &Quadro, _antes: &Tela, _tela: &mut Tela) {}
+    /// O som do filme inteiro: toques e trilha. `None` é filme mudo.
+    fn som(&self, _r: &Roteiro) -> Option<Som> {
+        None
+    }
 }
 
 pub struct Filme {
@@ -101,6 +134,26 @@ impl<'a> Projetor<'a> {
 
     pub fn duracao(&self) -> f32 {
         self.filme.cenas.iter().map(|c| c.duracao).sum()
+    }
+
+    pub fn roteiro(&self) -> Roteiro {
+        let (mut inicio, mut inicios, mut toques) = (0.0, vec![], vec![]);
+        for c in &self.filme.cenas {
+            let mut folha = Folha::default();
+            (c.desenhar)(&mut folha, 0.0);
+            toques.extend(folha.toques.into_iter().map(|t| Toque { quando: t.quando + inicio, ..t }));
+            inicios.push(inicio);
+            inicio += c.duracao;
+        }
+        Roteiro { duracao: inicio, inicios, toques }
+    }
+
+    /// O som do estilo, com a duração exata do filme e os picos contidos.
+    pub fn som(&self) -> Option<Som> {
+        let feito = self.estilo.som(&self.roteiro())?;
+        let mut s = Som::silencio(self.duracao());
+        s.somar(&feito, 0.0, 1.0);
+        Some(s.limitar())
     }
 
     /// Dimensões em pixels, arredondadas para par (exigência do yuv420p).
@@ -161,12 +214,27 @@ impl<'a> Projetor<'a> {
         }
         let (w, h) = self.tamanho();
         let fps = self.filme.fps;
+        // O ffmpeg já recebe a imagem pela entrada padrão, então o som vai por arquivo.
+        let trilha = self.som().map(|s| (s, saida.with_extension("som.wav")));
+        if let Some((s, arq)) = &trilha {
+            s.salvar_wav(arq)?;
+        }
+        let r = self.codificar(saida, (w, h), fps, trilha.as_ref().map(|t| t.1.as_path()));
+        if let Some((_, arq)) = &trilha {
+            std::fs::remove_file(arq)?;
+        }
+        r
+    }
+
+    fn codificar(&self, saida: &Path, (w, h): (usize, usize), fps: u32, som: Option<&Path>) -> Result<(), Box<dyn std::error::Error>> {
         let mut ff = Command::new("ffmpeg")
             .args(["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24"])
             .args(["-s", &format!("{w}x{h}"), "-r", &fps.to_string(), "-i", "-"])
+            .args(som.iter().flat_map(|s| [OsStr::new("-i"), s.as_os_str()]))
             .args(["-vf", "scale=out_color_matrix=bt709:out_range=tv", "-c:v", "libx264", "-crf", "19"])
             .args(["-preset", "medium", "-pix_fmt", "yuv420p", "-colorspace", "bt709"])
             .args(["-color_primaries", "bt709", "-color_trc", "bt709", "-movflags", "+faststart"])
+            .args(som.iter().flat_map(|_| ["-c:a", "aac", "-b:a", "192k"]))
             .arg(saida)
             .stdin(Stdio::piped())
             .spawn()
@@ -215,6 +283,7 @@ mod tests {
     fn filme() -> Filme {
         fn cena(f: &mut Folha, t: f32) {
             f.marcar(Forma::circulo(v(50.0, 50.0), 20.0), Tom::Forte, t);
+            f.tocar("tique", 0.5, 2.0);
         }
         Filme {
             largura: 100,
@@ -236,6 +305,14 @@ mod tests {
         let q = p.quadro_em(1.0);
         assert_eq!((q.cena, q.t), (1, 0.0));
         assert_eq!(p.quadro_em(99.0).cena, 1);
+    }
+
+    #[test]
+    fn toques_vao_para_o_tempo_do_filme() {
+        let (f, e) = (filme(), Rascunho);
+        let r = Projetor::novo(&f, &e, 1.0).roteiro();
+        let tique = |quando| Toque { nome: "tique", quando, forca: 1.0 };
+        assert_eq!(r, Roteiro { duracao: 2.5, inicios: vec![0.0, 1.0], toques: vec![tique(0.5), tique(1.5)] });
     }
 
     #[test]

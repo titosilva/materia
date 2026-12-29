@@ -9,12 +9,14 @@ pub mod forma;
 pub mod mascara;
 pub mod rascunho;
 pub mod ruido;
+pub mod som;
 pub mod tela;
 pub mod tempo;
 
-pub use filme::{Cena, Estilo, Filme, Folha, Marca, Quadro, Tom};
+pub use filme::{Cena, Estilo, Filme, Folha, Marca, Quadro, Roteiro, Tom, Toque};
 pub use fonte::Fonte;
 pub use forma::{v, Forma, V};
 pub use mascara::Mascara;
 pub use rascunho::Rascunho;
+pub use som::Som;
 pub use tela::{Cor, Tela};

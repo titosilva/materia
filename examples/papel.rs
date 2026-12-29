@@ -4,8 +4,9 @@
 //! Compare com `--estilo rascunho`: são as mesmas cenas.
 
 use materia::ruido::{fractal, Textura};
+use materia::som::nota;
 use materia::tempo::{entre, mola, suave};
-use materia::{v, Cena, Cor, Estilo, Filme, Folha, Forma, Marca, Mascara, Quadro, Tela, Tom, V};
+use materia::{v, Cena, Cor, Estilo, Filme, Folha, Forma, Marca, Mascara, Quadro, Roteiro, Som, Tela, Tom, V};
 
 const L: f32 = 1280.;
 const A: f32 = 720.;
@@ -27,6 +28,9 @@ fn barco(f: &mut Folha, p: V, balanco: f32, entrada: [f32; 3]) {
 }
 
 fn mar(f: &mut Folha, t: f32) {
+    for quando in [0.5, 0.8, 1., 1.2, 1.4, 1.7, 1.9] {
+        f.tocar("folha", quando, 0.7);
+    }
     let sobe = suave(entre(t, 0.2, 2.2));
     f.marcar(Forma::circulo(v(930., 520. - 260. * sobe), 105.), Tom::Acento, entre(t, 0.1, 0.5));
     let onda = |y: f32, passo: f32, vai: f32| faixa(move |x| y + 20. * ((x + vai * t) / passo).sin());
@@ -39,12 +43,16 @@ fn mar(f: &mut Folha, t: f32) {
 }
 
 fn rio(f: &mut Folha, t: f32) {
+    for quando in [1.1, 1.3, 1.4, 1.6] {
+        f.tocar("folha", quando, 0.7);
+    }
     let monte = |x0: f32, y0: f32, k: f32| faixa(move |x| y0 + k * (x - x0).abs());
     f.marcar(Forma::circulo(v(330., 210.), 80.), Tom::Vazado, entre(t, 0.8, 1.3));
     f.marcar(monte(860., 170., 0.55), Tom::Tinta(0), entre(t, 0.9, 1.4));
     f.marcar(monte(360., 330., 0.4), Tom::Tinta(1), entre(t, 1.1, 1.6));
     for i in 0..7 {
         let (x, k) = (700. + i as f32 * 85., 0.8 + 0.3 * ((i * 5) % 3) as f32 / 2.);
+        f.tocar("pinheiro", 1.55 + i as f32 * 0.12, 1.3 - k);
         let cresce = k * mola(t - 1.5 - i as f32 * 0.12, 1.6, 0.5).max(0.001);
         let pinheiro = Forma::poligono(&[v(0., -190.), v(52., 0.), v(-52., 0.)]);
         f.marcar(pinheiro.escalar(cresce).mover(v(x, 625.)), Tom::Tinta(2), entre(t, 1.4 + i as f32 * 0.12, 1.7 + i as f32 * 0.12));
@@ -111,6 +119,31 @@ impl Estilo for Papel {
                 *px = px.vezes(1. - 0.45 * (1. - d).max(0.).powi(2));
             }
         });
+    }
+    /// Mar ao fundo, papel que pousa e uma corda para cada pinheiro.
+    fn som(&self, r: &Roteiro) -> Option<Som> {
+        let mut s = Som::silencio(r.duracao);
+        let mar = Som::chiado(r.duracao, 1).graves(500.).graves(900.);
+        s.somar(&mar.moldar(|t| (0.55 + 0.45 * (t * 1.6).sin()) * entre(t, 0., 0.6) * entre(r.duracao - t, 0., 1.)), 0., 0.5);
+        let mut pinheiros = [62, 66, 69, 74, 71, 78, 81].into_iter();
+        for (i, t) in r.toques.iter().enumerate() {
+            match t.nome {
+                "folha" => {
+                    let folha = Som::chiado(0.12, i as u32 + 10).agudos(1500.).moldar(|t| entre(t, 0., 0.004) * (-t * 45.).exp());
+                    s.somar(&folha, t.quando, 0.5 * t.forca);
+                }
+                "pinheiro" => {
+                    let n = pinheiros.next().unwrap_or(74);
+                    s.somar(&Som::corda(nota(n), 2., 0.5, 1.8, i as u32), t.quando, 0.5 * t.forca);
+                }
+                _ => {}
+            }
+        }
+        for virada in &r.inicios[1..] {
+            let puxa = Som::chiado(0.7, 99).agudos(700.).graves(4000.).moldar(|t| (std::f32::consts::PI * t / 0.7).sin().powi(2));
+            s.somar(&puxa, *virada, 0.35);
+        }
+        Some(s.moldar(|_| 2.2))
     }
 }
 

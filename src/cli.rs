@@ -8,6 +8,7 @@ const USO: &str = "uso:
   video [saida.mp4]             renderiza o filme
   quadro <segundos> [saida.png] um instante
   prancha [saida.png]           folha de contato do filme inteiro
+  som [saida.wav]               só o som, para acertar sem esperar a imagem
 opções: --estilo <nome>  --escala <n>  (1 = tamanho final; 0.5 para prévia)";
 
 /// `estilos[0]` é o padrão.
@@ -53,6 +54,15 @@ fn rodar(filme: &Filme, estilos: &[(&str, &dyn Estilo)], args: Vec<String>) -> R
         Some("prancha") => {
             let s = arg(1, "saida/prancha.png");
             prancha(&proj(escala * 0.25))?.salvar_png(Path::new(&s))?;
+            s
+        }
+        Some("som") => {
+            let s = arg(1, &format!("saida/{nome}.wav"));
+            let som = proj(escala).som().ok_or_else(|| format!("o estilo '{nome}' é mudo"))?;
+            if let Some(d) = Path::new(&s).parent() {
+                std::fs::create_dir_all(d)?;
+            }
+            som.salvar_wav(Path::new(&s))?;
             s
         }
         _ => return Err(USO.into()),
